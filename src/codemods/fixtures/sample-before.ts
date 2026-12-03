@@ -56,3 +56,23 @@ async function createWithComment() {
     description: msg,
   });
 }
+
+// CASE 6: Should be rewritten — del() → delete() on customers
+async function removeCustomer(customerId: string) {
+  return stripe.customers.del(customerId);
+}
+
+// CASE 7: Should be rewritten — same pattern, inline literal id
+async function removeHardcodedCustomer() {
+  await stripe.customers.del('cus_abc123');
+}
+
+// CASE 8: Should NOT be rewritten — del() but on a DIFFERENT resource (products, not customers)
+async function removeProduct(productId: string) {
+  return stripe.products.del(productId);
+}
+
+// CASE 9: Should NOT be rewritten — customers but DIFFERENT method (list, not del)
+async function listCustomers() {
+  return stripe.customers.list({ limit: 10 });
+}
