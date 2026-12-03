@@ -1,8 +1,9 @@
 import { Fragment, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useParams, useSearchParams } from "react-router-dom"
-import { ArrowLeft, ChevronRight, FileSearch, GitMerge, SearchX } from "lucide-react"
-import { api, type ScanResult } from "@/lib/api"
+import { ArrowLeft, ChevronRight, FileSearch, GitMerge, ScanSearch, SearchX, Wand2 } from "lucide-react"
+import { api, type Installation, type ScanResult } from "@/lib/api"
+import { mutationKeys, useIsRunning, useMigrateMutation, useScanMutation } from "@/lib/mutations"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { StatusBadge } from "@/components/StatusBadge"
 import { EmptyState, ErrorState } from "@/components/States"
 import { MigrationCard } from "@/components/MigrationCard"
+import { ConfirmActionButton } from "@/components/ConfirmActionButton"
 
 type Tab = "scans" | "migrations"
 
@@ -96,7 +98,7 @@ export default function InstallationDetailPage() {
               )}
             </div>
           </div>
-          {/* Action buttons land here on Day 20 */}
+          <InstallationActions installation={installation} />
         </header>
       )}
 
@@ -166,6 +168,72 @@ export default function InstallationDetailPage() {
         </TabsContent>
       </Tabs>
     </Shell>
+  )
+}
+
+function InstallationActions({ installation }: { installation: Installation }) {
+  const id = installation.id
+  const scan = useScanMutation(id)
+  const migrate = useMigrateMutation(id)
+  // Covers runs started before a remount (e.g. navigated away and back mid-migration).
+  const scanning = useIsRunning(mutationKeys.scan(id))
+  const migrating = useIsRunning(mutationKeys.migrate(id))
+  const inactive = installation.status !== "active"
+  const noRepos = installation.repos.length === 0
+  const blockedReason = inactive
+    ? `Installation is ${installation.status} — actions only run on active installations.`
+    : noRepos
+      ? "No repositories selected for this installation."
+      : undefined
+  const repoList = (
+    <ul className="mt-2 list-disc pl-5 font-mono text-xs">
+      {installation.repos.map((r) => (
+        <li key={r}>{r}</li>
+      ))}
+    </ul>
+  )
+
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <div className="flex flex-wrap gap-2">
+        <ConfirmActionButton
+          icon={ScanSearch}
+          label="Run Scan Now"
+          pendingLabel="Scanning…"
+          title={`Scan ${installation.accountName}?`}
+          description={
+            <>
+              Clones and scans {installation.repos.length} repo
+              {installation.repos.length === 1 ? "" : "s"} for Stripe SDK calls. Read-only: nothing is pushed.
+              {repoList}
+            </>
+          }
+          confirmLabel="Run scan"
+          onConfirm={() => scan.mutate()}
+          isPending={scanning}
+          disabled={!!blockedReason}
+        />
+        <ConfirmActionButton
+          icon={Wand2}
+          variant="default"
+          label="Run Migration Now"
+          pendingLabel="Migrating…"
+          title={`Run migration for ${installation.accountName}?`}
+          description={
+            <>
+              Applies every codemod rule. For each repo with changes, StripeGuard <strong>pushes a branch</strong>{" "}
+              and <strong>opens a pull request</strong> on GitHub. Takes about 20 seconds.
+              {repoList}
+            </>
+          }
+          confirmLabel="Run migration"
+          onConfirm={() => migrate.mutate()}
+          isPending={migrating}
+          disabled={!!blockedReason}
+        />
+      </div>
+      {blockedReason && <p className="text-xs text-muted-foreground">{blockedReason}</p>}
+    </div>
   )
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, GitMerge, PackageSearch, Tag } from "lucide-react"
+import { ChevronDown, GitMerge, PackageSearch, RefreshCw, RotateCcw, Tag } from "lucide-react"
 import { api, type StripeRelease } from "@/lib/api"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -10,6 +10,13 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/States"
 import { MigrationCard } from "@/components/MigrationCard"
+import { ConfirmActionButton } from "@/components/ConfirmActionButton"
+import {
+  mutationKeys,
+  useCheckReleasesMutation,
+  useIsRunning,
+  useProcessReleaseMutation,
+} from "@/lib/mutations"
 
 export default function ReleasesPage() {
   const { data, isLoading, error, refetch } = useQuery({
@@ -26,7 +33,7 @@ export default function ReleasesPage() {
             stripe-node versions StripeGuard has seen on npm, and the migrations each one triggered.
           </p>
         </div>
-        {/* "Check npm now" lands here on Day 20 */}
+        <CheckNpmButton />
       </div>
 
       {isLoading ? (
@@ -47,6 +54,54 @@ export default function ReleasesPage() {
         </ol>
       )}
     </div>
+  )
+}
+
+function CheckNpmButton() {
+  const check = useCheckReleasesMutation()
+  const running = useIsRunning(mutationKeys.checkReleases)
+  return (
+    <ConfirmActionButton
+      icon={RefreshCw}
+      variant="default"
+      label="Check npm Now"
+      pendingLabel="Checking npm…"
+      title="Check npm for a new stripe-node release?"
+      description={
+        <>
+          If npm has a version StripeGuard hasn't seen, it's recorded and a migration is{" "}
+          <strong>run immediately for every active installation</strong>, which can push branches and open PRs.
+          If nothing is new, nothing happens.
+        </>
+      }
+      confirmLabel="Check now"
+      onConfirm={() => check.mutate()}
+      isPending={running}
+    />
+  )
+}
+
+function ReprocessButton({ release }: { release: StripeRelease }) {
+  const mutation = useProcessReleaseMutation(release.id, release.version)
+  const running = useIsRunning(mutationKeys.processRelease(release.id))
+  return (
+    <ConfirmActionButton
+      icon={RotateCcw}
+      size="sm"
+      label={release.processedAt ? "Re-process" : "Process"}
+      pendingLabel="Processing…"
+      title={`${release.processedAt ? "Re-process" : "Process"} stripe@${release.version}?`}
+      description={
+        <>
+          Runs a migration for <strong>every active installation</strong> and links the results to this release.
+          Repos with changes get a pushed branch and a new pull request. This can take a while with many
+          installations.
+        </>
+      }
+      confirmLabel={release.processedAt ? "Re-process" : "Process"}
+      onConfirm={() => mutation.mutate()}
+      isPending={running}
+    />
   )
 }
 
@@ -107,7 +162,7 @@ function ReleaseItem({ release: r, isLatest }: { release: StripeRelease; isLates
           </div>
 
           <div className="flex items-center gap-2">
-            {/* "Re-process" lands here on Day 20 */}
+            <ReprocessButton release={r} />
             <Button
               variant="ghost"
               size="sm"

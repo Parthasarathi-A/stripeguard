@@ -163,4 +163,6 @@ export const api = {
     apiGet<{ releaseId: number; count: number; migrations: MigrationResult[] }>(
       `/releases/${releaseId}/migrations`,
     ),
+  processRelease: (releaseId: number) =>
+    apiPost<ReleaseProcessResult>(`/releases/${releaseId}/process`),
 }
