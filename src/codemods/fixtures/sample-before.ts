@@ -12,7 +12,7 @@ async function createPayment(sourceId: string) {
   const intent = await stripe.paymentIntents.create({
     amount: 2000,
     currency: 'usd',
-    source: sourceId,
+    payment_method: sourceId,
   });
   return intent;
 }
@@ -22,7 +22,7 @@ async function createLargePayment() {
   return stripe.paymentIntents.create({
     amount: 500000,
     currency: 'eur',
-    source: 'src_hardcoded_123',
+    payment_method: 'src_hardcoded_123',
     description: 'Large one-off payment',
   });
 }
@@ -59,12 +59,12 @@ async function createWithComment() {
 
 // CASE 6: Should be rewritten — del() → delete() on customers
 async function removeCustomer(customerId: string) {
-  return stripe.customers.del(customerId);
+  return stripe.customers.delete(customerId);
 }
 
 // CASE 7: Should be rewritten — same pattern, inline literal id
 async function removeHardcodedCustomer() {
-  await stripe.customers.del('cus_abc123');
+  await stripe.customers.delete('cus_abc123');
 }
 
 // CASE 8: Should NOT be rewritten — del() but on a DIFFERENT resource (products, not customers)
@@ -80,16 +80,16 @@ async function listCustomers() {
 async function createSubscription(customerId: string, planId: string) {
   return stripe.subscriptions.create({
     customer: customerId,
-    plan: planId,
-  });
+      items: [{ price: planId }]
+});
 }
 
 // CASE 11: Should be rewritten — same pattern, inline string literal
 async function createSubscriptionLiteral() {
   return stripe.subscriptions.create({
     customer: 'cus_xyz',
-    plan: 'plan_monthly_pro',
-  });
+      items: [{ price: 'plan_monthly_pro' }]
+});
 }
 
 // CASE 12: Should NOT be rewritten — subscriptions.create but already uses items
