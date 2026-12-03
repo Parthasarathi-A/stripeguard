@@ -52,9 +52,11 @@ model MigrationResult {
   installation    Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
   repoName        String
   totalRewrites   Int          @default(0)
-  rulesApplied   String[]     // ids of rules that fired at least once
+  rulesApplied    String[]     // ids of rules that fired at least once
   rewrites        Json         // array of { ruleId, file, line, before, after }
-  status          String       @default("success") // "success", "failed", "skipped"
+  branchName      String?      // the branch pushed to GitHub (null if no changes or push failed)
+  commitSha       String?      // the SHA of the migration commit (null if no commit was made)
+  status          String       @default("success") // "success", "no_changes", "push_failed", "failed"
   errorMessage    String?
   migratedAt      DateTime     @default(now())
 

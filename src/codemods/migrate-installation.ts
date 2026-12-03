@@ -4,23 +4,29 @@ import { cloneRepo } from '../scanner/clone.js';
 import { scanRepoForStripe } from '../scanner/scanner.js';
 import { applyRulesToFile } from './apply.js';
 import { allRules } from './registry.js';
+import {
+  createMigrationBranch,
+  commitChanges,
+  pushBranch,
+  generateBranchName,
+  buildCommitMessage,
+} from './git-ops.js';
 import type { RuleApplication } from './types.js';
 import * as path from 'path';
 
 /**
- * Orchestrates a full migration for one installation:
- *   1. Load installation from DB (must exist and be active)
- *   2. Get a fresh GitHub token
- *   3. For each repo:
- *      - Clone it
- *      - Scan to find which files use Stripe
- *      - Apply all registered rules to each Stripe-using file
- *      - Collect rewrites, save MigrationResult row
- *      - Clean up the temp folder
+ * Orchestrates a full migration for one installation.
  *
- * Unlike the scanner, this actually MODIFIES files in the clone — but since
- * the clone is in a temp folder, those modifications are never pushed anywhere.
- * (PR creation is Week 3; today we just prove the migration logic works.)
+ * For each repo:
+ *   1. Clone it (with auth token)
+ *   2. Scan to find files that use Stripe
+ *   3. Apply all registered rules to each Stripe-using file
+ *   4. If any rewrites happened:
+ *        - Create a new branch
+ *        - Commit the changes
+ *        - Push the branch to GitHub
+ *   5. Save a MigrationResult row recording the outcome
+ *   6. Clean up the temp folder
  */
 export async function migrateInstallation(installationId: number): Promise<{
   installationId: number;
@@ -29,9 +35,11 @@ export async function migrateInstallation(installationId: number): Promise<{
   failedCount: number;
   results: Array<{
     repo: string;
-    status: 'success' | 'failed';
+    status: string; // "success" | "no_changes" | "push_failed" | "failed"
     totalRewrites?: number;
     rulesApplied?: string[];
+    branchName?: string;
+    commitSha?: string;
     error?: string;
   }>;
 }> {
@@ -62,9 +70,11 @@ export async function migrateInstallation(installationId: number): Promise<{
 
   const results: Array<{
     repo: string;
-    status: 'success' | 'failed';
+    status: string;
     totalRewrites?: number;
     rulesApplied?: string[];
+    branchName?: string;
+    commitSha?: string;
     error?: string;
   }> = [];
   let successCount = 0;
@@ -75,24 +85,23 @@ export async function migrateInstallation(installationId: number): Promise<{
     let clone: Awaited<ReturnType<typeof cloneRepo>> | null = null;
 
     try {
+      // Step 1: clone
       clone = await cloneRepo(repoUrl, token);
 
-      // Step A: scan to find files that use Stripe (avoid parsing every file for no reason)
+      // Step 2: scan to narrow down which files to run rules against
       const scanResult = await scanRepoForStripe(clone.path);
       const stripeFiles = Array.from(new Set(scanResult.calls.map((c) => c.file)));
-
       console.log(`   📝 ${repoName}: ${stripeFiles.length} file(s) use Stripe`);
 
-      // Step B: apply all rules to each Stripe-using file
+      // Step 3: apply all rules to each Stripe file; collect per-rewrite records
       const allRewrites: RuleApplication[] = [];
       for (const relFile of stripeFiles) {
         const absFile = path.join(clone.path, relFile);
         const r = await applyRulesToFile({
           filePath: absFile,
           rules: allRules,
-          dryRun: false, // modifies the clone — safe, it's a temp folder
+          dryRun: false,
         });
-        // Normalise file paths to repo-relative for storage
         for (const app of r.applications) {
           allRewrites.push({
             ruleId: app.ruleId,
@@ -106,7 +115,38 @@ export async function migrateInstallation(installationId: number): Promise<{
 
       const rulesApplied = Array.from(new Set(allRewrites.map((r) => r.ruleId)));
 
-      // Step C: save MigrationResult row
+      // Step 4: git branch + commit + push (only if rewrites happened)
+      let branchName: string | null = null;
+      let commitSha: string | null = null;
+      let status: string = 'success';
+      let errorMessage: string | null = null;
+
+      if (allRewrites.length === 0) {
+        status = 'no_changes';
+        console.log(`   ⚪ ${repoName}: 0 rewrites, skipping branch/commit/push`);
+      } else {
+        branchName = generateBranchName();
+        const commitMessage = buildCommitMessage(rulesApplied, allRewrites.length);
+
+        try {
+          await createMigrationBranch(clone.path, branchName);
+          console.log(`   🌿 ${repoName}: created branch ${branchName}`);
+
+          const sha = await commitChanges(clone.path, commitMessage);
+          commitSha = sha;
+          console.log(`   ✍️  ${repoName}: committed ${sha?.substring(0, 7)}`);
+
+          await pushBranch(clone.path, branchName);
+          console.log(`   🚀 ${repoName}: pushed branch to GitHub`);
+        } catch (gitErr: any) {
+          // Partial failure: commit may have succeeded but push failed, etc.
+          status = 'push_failed';
+          errorMessage = gitErr?.message || String(gitErr);
+          console.error(`   ⚠️  ${repoName}: git operation failed — ${errorMessage}`);
+        }
+      }
+
+      // Step 5: save MigrationResult row
       await prisma.migrationResult.create({
         data: {
           installationId: installation.id,
@@ -114,19 +154,25 @@ export async function migrateInstallation(installationId: number): Promise<{
           totalRewrites: allRewrites.length,
           rulesApplied,
           rewrites: allRewrites as any,
-          status: 'success',
+          branchName,
+          commitSha,
+          status,
+          errorMessage,
         },
       });
 
-      console.log(`   ✅ ${repoName}: ${allRewrites.length} rewrite(s), ${rulesApplied.length} rule(s) applied`);
+      console.log(`   ✅ ${repoName}: status=${status}, ${allRewrites.length} rewrite(s), ${rulesApplied.length} rule(s)`);
       results.push({
         repo: repoName,
-        status: 'success',
+        status,
         totalRewrites: allRewrites.length,
         rulesApplied,
+        branchName: branchName ?? undefined,
+        commitSha: commitSha ?? undefined,
       });
       successCount++;
     } catch (err: any) {
+      // Hard failure: clone failed, scan threw, DB insert failed, etc.
       const msg = err?.message || String(err);
       console.error(`   ❌ ${repoName}: ${msg}`);
 
