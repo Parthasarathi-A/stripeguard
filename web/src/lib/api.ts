@@ -29,11 +29,14 @@ export async function apiGet<T>(path: string): Promise<T> {
 }
 
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  const response = await request(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  })
+  // Only send Content-Type when there's an actual body.
+  // Fastify rejects Content-Type: application/json with an empty body as malformed JSON.
+  const init: RequestInit = { method: "POST" }
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" }
+    init.body = JSON.stringify(body)
+  }
+  const response = await request(path, init)
   if (!response.ok) {
     throw new Error(await errorMessage(response, `POST ${path}`))
   }
