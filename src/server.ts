@@ -9,6 +9,7 @@ import { scanInstallation } from './scanner/scan-installation.js';
 import { migrateInstallation } from './codemods/migrate-installation.js';
 import { checkForNewStripeRelease } from './stripe-releases/npm-poll.js';
 import { runReleaseResponse } from './stripe-releases/release-response.js';
+import cors from '@fastify/cors';
 
 const fastify = Fastify({
   logger: { level: 'warn' },
@@ -21,14 +22,12 @@ fastify.addHook('onResponse', async (request, reply) => {
   const status = reply.statusCode;
   const responseTime = Math.round(reply.elapsedTime);
 
-  // If it's a webhook, include the GitHub event name for context
   const eventName = request.headers['x-github-event'];
   const eventAction = (request.body as any)?.action;
   const eventContext = eventName
     ? ` (${eventName}${eventAction ? `:${eventAction}` : ''})`
     : '';
 
-  // Status emoji for visual scan
   const emoji = status >= 500 ? '🔥' : status >= 400 ? '⚠️' : '→';
 
   console.log(`${emoji} ${method} ${url}${eventContext} ${status} ${responseTime}ms`);
@@ -69,7 +68,6 @@ registerRepositoryHandlers(webhooks);
 // Catch-all: log unhandled events for visibility
 webhooks.onAny(({ id, name, payload }) => {
   try {
-    // Skip events that have dedicated handlers
     if (
       name === 'installation' &&
       ['created', 'deleted', 'suspend', 'unsuspend'].includes((payload as any).action)
@@ -97,10 +95,8 @@ fastify.get('/health', async () => {
 });
 
 // Admin endpoint: list all installations
-// Supports optional ?status=active or ?status=suspended filter
 fastify.get('/installations', async (request, reply) => {
   const statusFilter = (request.query as any)?.status;
-
   const where = statusFilter ? { status: statusFilter } : {};
 
   try {
@@ -109,7 +105,6 @@ fastify.get('/installations', async (request, reply) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Convert BigInt → string for JSON serialization
     const serialized = installations.map(inst => ({
       ...inst,
       githubInstallationId: inst.githubInstallationId.toString(),
@@ -157,7 +152,7 @@ fastify.get<{ Params: { installationId: string } }>('/scans/:installationId', as
     const scans = await prisma.scanResult.findMany({
       where: { installationId: idParam },
       orderBy: { scannedAt: 'desc' },
-      take: 50, // cap at 50 most recent, don't return 1000s
+      take: 50,
     });
 
     return {
@@ -215,14 +210,12 @@ fastify.get<{ Params: { installationId: string } }>('/migrations/:installationId
   }
 });
 
-// Check npm for a new Stripe release; records it if we haven't seen it before
 // Check npm for a new Stripe release; records it if we haven't seen it before.
 // If new, auto-fires the fan-out (migrations across all active installations).
 fastify.post('/releases/check', async (request, reply) => {
   try {
     const result = await checkForNewStripeRelease();
 
-    // If it's a new release, immediately kick off the fan-out
     if (result.isNew && result.releaseId) {
       try {
         const fanOut = await runReleaseResponse(result.releaseId);
@@ -241,7 +234,6 @@ fastify.post('/releases/check', async (request, reply) => {
   }
 });
 
-
 // List all Stripe releases we've seen (newest first)
 fastify.get('/releases', async (request, reply) => {
   try {
@@ -259,7 +251,7 @@ fastify.get('/releases', async (request, reply) => {
   }
 });
 
-// Manually trigger the fan-out for a known release id (useful for retries + testing)
+// Manually trigger the fan-out for a known release id
 fastify.post<{ Params: { id: string } }>('/releases/:id/process', async (request, reply) => {
   const idParam = parseInt(request.params.id, 10);
   if (isNaN(idParam) || idParam < 1) {
@@ -322,14 +314,12 @@ fastify.post('/webhook', async (request, reply) => {
     });
     reply.code(200).send({ status: 'ok' });
   } catch (err: any) {
-    // Signature errors are permanent — return 400 so GitHub doesn't retry
     if (err?.name === 'WebhookSignatureVerificationError' || /signature/i.test(err?.message || '')) {
       console.error(`❌ Webhook signature invalid (delivery=${deliveryId})`);
       reply.code(400).send({ error: 'Invalid signature' });
       return;
     }
 
-    // Handler threw (e.g. DB down) — log loudly, return 200 to prevent retry storms
     console.error(`❌ Webhook handler failed (delivery=${deliveryId}, event=${eventName}):`, err);
     reply.code(200).send({ status: 'ok', warning: 'processed with errors' });
   }
@@ -338,6 +328,12 @@ fastify.post('/webhook', async (request, reply) => {
 // Start the server
 const start = async () => {
   try {
+    // Register CORS so our Vite frontend can call this API
+    await fastify.register(cors, {
+      origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+      credentials: true,
+    });
+
     const port = Number(process.env.PORT) || 3000;
     await fastify.listen({ port, host: '0.0.0.0' });
     console.log(`🚀 StripeGuard server running on http://localhost:${port}`);
