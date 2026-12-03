@@ -11,38 +11,54 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-// Installation represents a single install of StripeGuard on a GitHub account.
-// One row per GitHub installation (account-level), tracking which repos it covers.
 model Installation {
-  id                   Int           @id @default(autoincrement())
-  githubInstallationId BigInt        @unique
+  id                   Int                @id @default(autoincrement())
+  githubInstallationId BigInt             @unique
   accountName          String
-  accountType          String // "User" or "Organization"
-  repos                String[] // array of repo names
-  status               String        @default("active") // "active" or "suspended"
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
-  scanResults          ScanResult[] // reverse relation: all scans done for this install
+  accountType          String
+  repos                String[]
+  status               String             @default("active")
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  scanResults          ScanResult[]
+  migrationResults     MigrationResult[]
 
   @@index([accountName])
   @@index([status])
 }
 
-// ScanResult represents one scan of one repo at a point in time.
-// Each row holds the summary + all Stripe calls found in that repo.
 model ScanResult {
   id               Int          @id @default(autoincrement())
-  installationId   Int // FK to Installation.id
+  installationId   Int
   installation     Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
-  repoName         String // e.g. "accept-a-payment"
+  repoName         String
   filesScanned     Int          @default(0)
   filesUsingStripe Int          @default(0)
-  calls            Json // array of { file, line, method, snippet }
-  status           String       @default("success") // "success", "failed", "skipped"
-  errorMessage     String? // populated only if status = "failed"
+  calls            Json
+  status           String       @default("success")
+  errorMessage     String?
   scannedAt        DateTime     @default(now())
 
   @@index([installationId])
   @@index([repoName])
   @@index([scannedAt])
+}
+
+// MigrationResult represents one migration run of one repo.
+// Stores all rewrites made by codemod rules, grouped by repo.
+model MigrationResult {
+  id              Int          @id @default(autoincrement())
+  installationId  Int
+  installation    Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  repoName        String
+  totalRewrites   Int          @default(0)
+  rulesApplied   String[]     // ids of rules that fired at least once
+  rewrites        Json         // array of { ruleId, file, line, before, after }
+  status          String       @default("success") // "success", "failed", "skipped"
+  errorMessage    String?
+  migratedAt      DateTime     @default(now())
+
+  @@index([installationId])
+  @@index([repoName])
+  @@index([migratedAt])
 }

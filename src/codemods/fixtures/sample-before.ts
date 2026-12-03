@@ -76,3 +76,33 @@ async function removeProduct(productId: string) {
 async function listCustomers() {
   return stripe.customers.list({ limit: 10 });
 }
+// CASE 10: Should be rewritten — subscriptions.create with plan parameter
+async function createSubscription(customerId: string, planId: string) {
+  return stripe.subscriptions.create({
+    customer: customerId,
+    plan: planId,
+  });
+}
+
+// CASE 11: Should be rewritten — same pattern, inline string literal
+async function createSubscriptionLiteral() {
+  return stripe.subscriptions.create({
+    customer: 'cus_xyz',
+    plan: 'plan_monthly_pro',
+  });
+}
+
+// CASE 12: Should NOT be rewritten — subscriptions.create but already uses items
+async function createSubscriptionAlreadyMigrated(customerId: string) {
+  return stripe.subscriptions.create({
+    customer: customerId,
+    items: [{ price: 'price_abc' }],
+  });
+}
+
+// CASE 13: Should NOT be rewritten — plan on a DIFFERENT method (list, not create)
+async function listSubscriptionsByPlan(planId: string) {
+  return stripe.subscriptions.list({
+    plan: planId,
+  });
+}

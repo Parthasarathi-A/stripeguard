@@ -6,6 +6,7 @@ import { prisma } from './db.js';
 import { registerInstallationHandlers } from './handlers/installation.js';
 import { registerRepositoryHandlers } from './handlers/repositories.js';
 import { scanInstallation } from './scanner/scan-installation.js';
+import { migrateInstallation } from './codemods/migrate-installation.js';
 
 const fastify = Fastify({
   logger: { level: 'warn' },
@@ -164,6 +165,51 @@ fastify.get<{ Params: { installationId: string } }>('/scans/:installationId', as
   } catch (err) {
     console.error('❌ Failed to list scans:', err);
     reply.code(500).send({ error: 'Failed to fetch scans' });
+  }
+});
+
+// Trigger a full migration run for one installation
+fastify.post<{ Params: { installationId: string } }>('/migrate/:installationId', async (request, reply) => {
+  const idParam = parseInt(request.params.installationId, 10);
+
+  if (isNaN(idParam) || idParam < 1) {
+    reply.code(400).send({ error: 'Invalid installationId — must be a positive integer' });
+    return;
+  }
+
+  try {
+    const summary = await migrateInstallation(idParam);
+    return summary;
+  } catch (err: any) {
+    const msg = err?.message || 'Unknown error';
+    console.error(`❌ Migration failed for installationId=${idParam}:`, msg);
+    reply.code(500).send({ error: msg });
+  }
+});
+
+// List historical migration results for one installation (newest first)
+fastify.get<{ Params: { installationId: string } }>('/migrations/:installationId', async (request, reply) => {
+  const idParam = parseInt(request.params.installationId, 10);
+
+  if (isNaN(idParam) || idParam < 1) {
+    reply.code(400).send({ error: 'Invalid installationId' });
+    return;
+  }
+
+  try {
+    const migrations = await prisma.migrationResult.findMany({
+      where: { installationId: idParam },
+      orderBy: { migratedAt: 'desc' },
+      take: 50,
+    });
+
+    return {
+      count: migrations.length,
+      migrations,
+    };
+  } catch (err) {
+    console.error('❌ Failed to list migrations:', err);
+    reply.code(500).send({ error: 'Failed to fetch migrations' });
   }
 });
 
