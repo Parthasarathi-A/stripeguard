@@ -1,0 +1,58 @@
+// Sample Stripe-using code — the "before" state for our codemod tests.
+// This file is intentionally NOT executed; it's only parsed by the AST tooling.
+
+import Stripe from 'stripe';
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', {
+  apiVersion: '2024-06-20',
+});
+
+// CASE 1: Should be rewritten — source → payment_method in paymentIntents.create
+async function createPayment(sourceId: string) {
+  const intent = await stripe.paymentIntents.create({
+    amount: 2000,
+    currency: 'usd',
+    payment_method: sourceId,
+  });
+  return intent;
+}
+
+// CASE 2: Should be rewritten — same pattern, different call site
+async function createLargePayment() {
+  return stripe.paymentIntents.create({
+    amount: 500000,
+    currency: 'eur',
+    payment_method: 'src_hardcoded_123',
+    description: 'Large one-off payment',
+  });
+}
+
+// CASE 3: Should NOT be rewritten — different method (customers.create)
+// The word "source" appears but it's on customers.create, not paymentIntents.create
+async function createCustomerWithSource(sourceId: string) {
+  return stripe.customers.create({
+    email: 'customer@example.com',
+    source: sourceId,
+  });
+}
+
+// CASE 4: Should NOT be rewritten — paymentIntents.create but no `source` key
+async function createIntentWithPaymentMethod(pmId: string) {
+  return stripe.paymentIntents.create({
+    amount: 1000,
+    currency: 'usd',
+    payment_method: pmId,
+  });
+}
+
+// CASE 5: Should NOT be rewritten — "source" appears only in a comment / string
+async function createWithComment() {
+  // This payment comes from an external source
+  const msg = "source of the payment";
+  return stripe.paymentIntents.create({
+    amount: 300,
+    currency: 'usd',
+    payment_method: 'pm_test',
+    description: msg,
+  });
+}
