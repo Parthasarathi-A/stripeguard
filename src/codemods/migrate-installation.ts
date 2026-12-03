@@ -27,10 +27,13 @@ import * as path from 'path';
  *        - Commit the changes
  *        - Push the branch to GitHub
  *        - Open a PR from the branch back to the default branch
- *   5. Save a MigrationResult row
+ *   5. Save a MigrationResult row (optionally linked to a StripeRelease)
  *   6. Clean up the temp folder
  */
-export async function migrateInstallation(installationId: number): Promise<{
+export async function migrateInstallation(
+  installationId: number,
+  stripeReleaseId?: number
+): Promise<{
   installationId: number;
   totalRepos: number;
   successCount: number;
@@ -48,7 +51,7 @@ export async function migrateInstallation(installationId: number): Promise<{
   }>;
 }> {
   console.log('');
-  console.log(`🚀 Starting migration for installation id=${installationId}`);
+  console.log(`🚀 Starting migration for installation id=${installationId}${stripeReleaseId ? ` (triggered by release id=${stripeReleaseId})` : ''}`);
 
   const installation = await prisma.installation.findUnique({
     where: { id: installationId },
@@ -177,6 +180,7 @@ export async function migrateInstallation(installationId: number): Promise<{
           commitSha,
           prNumber,
           prUrl,
+          stripeReleaseId,
           status,
           errorMessage,
         },
@@ -206,6 +210,7 @@ export async function migrateInstallation(installationId: number): Promise<{
             totalRewrites: 0,
             rulesApplied: [],
             rewrites: [] as any,
+            stripeReleaseId,
             status: 'failed',
             errorMessage: msg.substring(0, 500),
           },

@@ -12,14 +12,14 @@ datasource db {
 }
 
 model Installation {
-  id                   Int                @id @default(autoincrement())
-  githubInstallationId BigInt             @unique
+  id                   Int               @id @default(autoincrement())
+  githubInstallationId BigInt            @unique
   accountName          String
   accountType          String
   repos                String[]
-  status               String             @default("active")
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+  status               String            @default("active")
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
   scanResults          ScanResult[]
   migrationResults     MigrationResult[]
 
@@ -44,37 +44,35 @@ model ScanResult {
   @@index([scannedAt])
 }
 
-// MigrationResult represents one migration run of one repo.
-// Stores all rewrites made by codemod rules, grouped by repo.
 model MigrationResult {
-  id              Int          @id @default(autoincrement())
+  id              Int             @id @default(autoincrement())
   installationId  Int
-  installation    Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  installation    Installation    @relation(fields: [installationId], references: [id], onDelete: Cascade)
   repoName        String
-  totalRewrites   Int          @default(0)
-  rulesApplied    String[]     // ids of rules that fired at least once
-  rewrites        Json         // array of { ruleId, file, line, before, after }
-  branchName      String?      // the branch pushed to GitHub (null if no changes or push failed)
-  commitSha       String?      // the SHA of the migration commit (null if no commit was made)
-  prNumber        Int?         // the opened PR's number on GitHub (null if no PR was opened)
-  prUrl           String?      // the opened PR's HTML URL (null if no PR was opened)
-  status          String       @default("success") // "success", "no_changes", "push_failed", "pr_failed", "failed"
+  totalRewrites   Int             @default(0)
+  rulesApplied    String[]
+  rewrites        Json
+  branchName      String?
+  commitSha       String?
+  prNumber        Int?
+  prUrl           String?
+  stripeReleaseId Int?
+  stripeRelease   StripeRelease?  @relation(fields: [stripeReleaseId], references: [id], onDelete: SetNull)
+  status          String          @default("success")
   errorMessage    String?
-  migratedAt      DateTime     @default(now())
+  migratedAt      DateTime        @default(now())
 
   @@index([installationId])
   @@index([repoName])
   @@index([migratedAt])
 }
 
-// StripeRelease tracks each new version of the stripe npm package that we've seen.
-// Populated by polling https://registry.npmjs.org/stripe/latest.
-// Day 14 will trigger migrations when a new row appears here.
 model StripeRelease {
-  id          Int       @id @default(autoincrement())
-  version     String    @unique                 // e.g. "15.1.0"
-  seenAt      DateTime  @default(now())         // when WE first saw this version
-  processedAt DateTime?                          // when migrations were kicked off for it (Day 14+)
+  id          Int               @id @default(autoincrement())
+  version     String            @unique
+  seenAt      DateTime          @default(now())
+  processedAt DateTime?
+  migrations  MigrationResult[]
 
   @@index([seenAt])
 }

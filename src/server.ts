@@ -8,6 +8,7 @@ import { registerRepositoryHandlers } from './handlers/repositories.js';
 import { scanInstallation } from './scanner/scan-installation.js';
 import { migrateInstallation } from './codemods/migrate-installation.js';
 import { checkForNewStripeRelease } from './stripe-releases/npm-poll.js';
+import { runReleaseResponse } from './stripe-releases/release-response.js';
 
 const fastify = Fastify({
   logger: { level: 'warn' },
@@ -215,9 +216,23 @@ fastify.get<{ Params: { installationId: string } }>('/migrations/:installationId
 });
 
 // Check npm for a new Stripe release; records it if we haven't seen it before
+// Check npm for a new Stripe release; records it if we haven't seen it before.
+// If new, auto-fires the fan-out (migrations across all active installations).
 fastify.post('/releases/check', async (request, reply) => {
   try {
     const result = await checkForNewStripeRelease();
+
+    // If it's a new release, immediately kick off the fan-out
+    if (result.isNew && result.releaseId) {
+      try {
+        const fanOut = await runReleaseResponse(result.releaseId);
+        return { ...result, fanOut };
+      } catch (fanErr: any) {
+        console.error(`❌ Fan-out failed for new release:`, fanErr);
+        return { ...result, fanOutError: fanErr?.message || String(fanErr) };
+      }
+    }
+
     return result;
   } catch (err: any) {
     const msg = err?.message || 'Unknown error';
@@ -225,6 +240,7 @@ fastify.post('/releases/check', async (request, reply) => {
     reply.code(500).send({ error: msg });
   }
 });
+
 
 // List all Stripe releases we've seen (newest first)
 fastify.get('/releases', async (request, reply) => {
@@ -240,6 +256,46 @@ fastify.get('/releases', async (request, reply) => {
   } catch (err) {
     console.error('❌ Failed to list releases:', err);
     reply.code(500).send({ error: 'Failed to fetch releases' });
+  }
+});
+
+// Manually trigger the fan-out for a known release id (useful for retries + testing)
+fastify.post<{ Params: { id: string } }>('/releases/:id/process', async (request, reply) => {
+  const idParam = parseInt(request.params.id, 10);
+  if (isNaN(idParam) || idParam < 1) {
+    reply.code(400).send({ error: 'Invalid release id' });
+    return;
+  }
+  try {
+    const result = await runReleaseResponse(idParam);
+    return result;
+  } catch (err: any) {
+    const msg = err?.message || 'Unknown error';
+    console.error(`❌ Release processing failed:`, msg);
+    reply.code(500).send({ error: msg });
+  }
+});
+
+// List all MigrationResults triggered by a specific release
+fastify.get<{ Params: { id: string } }>('/releases/:id/migrations', async (request, reply) => {
+  const idParam = parseInt(request.params.id, 10);
+  if (isNaN(idParam) || idParam < 1) {
+    reply.code(400).send({ error: 'Invalid release id' });
+    return;
+  }
+  try {
+    const migrations = await prisma.migrationResult.findMany({
+      where: { stripeReleaseId: idParam },
+      orderBy: { migratedAt: 'desc' },
+    });
+    return {
+      releaseId: idParam,
+      count: migrations.length,
+      migrations,
+    };
+  } catch (err) {
+    console.error('❌ Failed to list migrations for release:', err);
+    reply.code(500).send({ error: 'Failed to fetch migrations' });
   }
 });
 
