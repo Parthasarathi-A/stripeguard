@@ -39,7 +39,7 @@ export function MigrationCard({
               {m.repoName}
             </a>
             <StatusBadge status={m.status} />
-            {m.stripeReleaseId != null && (
+            {m.stripeReleaseId != null && !showInstallationLink && (
               <Badge variant="outline" className="text-muted-foreground" title="Triggered by a Stripe release">
                 release #{m.stripeReleaseId}
               </Badge>

@@ -159,4 +159,8 @@ export const api = {
   triggerMigrate: (installationId: number) =>
     apiPost<RunSummary>(`/migrate/${installationId}`),
   checkReleases: () => apiPost<ReleaseCheckResult>("/releases/check"),
+  listReleaseMigrations: (releaseId: number) =>
+    apiGet<{ releaseId: number; count: number; migrations: MigrationResult[] }>(
+      `/releases/${releaseId}/migrations`,
+    ),
 }
