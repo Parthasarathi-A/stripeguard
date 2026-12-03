@@ -7,6 +7,7 @@ import { registerInstallationHandlers } from './handlers/installation.js';
 import { registerRepositoryHandlers } from './handlers/repositories.js';
 import { scanInstallation } from './scanner/scan-installation.js';
 import { migrateInstallation } from './codemods/migrate-installation.js';
+import { checkForNewStripeRelease } from './stripe-releases/npm-poll.js';
 
 const fastify = Fastify({
   logger: { level: 'warn' },
@@ -210,6 +211,35 @@ fastify.get<{ Params: { installationId: string } }>('/migrations/:installationId
   } catch (err) {
     console.error('❌ Failed to list migrations:', err);
     reply.code(500).send({ error: 'Failed to fetch migrations' });
+  }
+});
+
+// Check npm for a new Stripe release; records it if we haven't seen it before
+fastify.post('/releases/check', async (request, reply) => {
+  try {
+    const result = await checkForNewStripeRelease();
+    return result;
+  } catch (err: any) {
+    const msg = err?.message || 'Unknown error';
+    console.error(`❌ Release check failed:`, msg);
+    reply.code(500).send({ error: msg });
+  }
+});
+
+// List all Stripe releases we've seen (newest first)
+fastify.get('/releases', async (request, reply) => {
+  try {
+    const releases = await prisma.stripeRelease.findMany({
+      orderBy: { seenAt: 'desc' },
+      take: 50,
+    });
+    return {
+      count: releases.length,
+      releases,
+    };
+  } catch (err) {
+    console.error('❌ Failed to list releases:', err);
+    reply.code(500).send({ error: 'Failed to fetch releases' });
   }
 });
 

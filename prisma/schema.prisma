@@ -66,3 +66,15 @@ model MigrationResult {
   @@index([repoName])
   @@index([migratedAt])
 }
+
+// StripeRelease tracks each new version of the stripe npm package that we've seen.
+// Populated by polling https://registry.npmjs.org/stripe/latest.
+// Day 14 will trigger migrations when a new row appears here.
+model StripeRelease {
+  id          Int       @id @default(autoincrement())
+  version     String    @unique                 // e.g. "15.1.0"
+  seenAt      DateTime  @default(now())         // when WE first saw this version
+  processedAt DateTime?                          // when migrations were kicked off for it (Day 14+)
+
+  @@index([seenAt])
+}
