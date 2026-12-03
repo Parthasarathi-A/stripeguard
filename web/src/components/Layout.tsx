@@ -1,4 +1,5 @@
 import { Link, Outlet, useLocation } from "react-router-dom"
+import ThemeToggle from "@/components/ThemeToggle"
 
 function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
   const location = useLocation()
@@ -21,7 +22,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b bg-card">
-        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between flex-wrap gap-y-2">
           <Link to="/" className="text-xl font-bold">
             StripeGuard
           </Link>
@@ -29,6 +30,9 @@ export default function Layout() {
             <NavLink to="/">Home</NavLink>
             <NavLink to="/installations">Installations</NavLink>
             <NavLink to="/releases">Releases</NavLink>
+            <div className="ml-2 pl-2 border-l">
+                <ThemeToggle />
+            </div>
           </nav>
         </div>
       </header>

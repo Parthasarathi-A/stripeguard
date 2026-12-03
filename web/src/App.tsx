@@ -4,6 +4,7 @@ import HomePage from "@/pages/HomePage"
 import InstallationsPage from "@/pages/InstallationsPage"
 import InstallationDetailPage from "@/pages/InstallationDetailPage"
 import ReleasesPage from "@/pages/ReleasesPage"
+import NotFoundPage from "@/pages/NotFoundPage"
 
 function App() {
   return (
@@ -14,6 +15,7 @@ function App() {
           <Route path="/installations" element={<InstallationsPage />} />
           <Route path="/installations/:id" element={<InstallationDetailPage />} />
           <Route path="/releases" element={<ReleasesPage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
     </BrowserRouter>
