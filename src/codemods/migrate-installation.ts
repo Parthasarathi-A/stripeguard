@@ -11,21 +11,23 @@ import {
   generateBranchName,
   buildCommitMessage,
 } from './git-ops.js';
+import { openMigrationPR, buildPRTitle, buildPRBody } from './pr-ops.js';
 import type { RuleApplication } from './types.js';
 import * as path from 'path';
 
 /**
  * Orchestrates a full migration for one installation.
  *
- * For each repo:
+ * Per repo:
  *   1. Clone it (with auth token)
  *   2. Scan to find files that use Stripe
  *   3. Apply all registered rules to each Stripe-using file
  *   4. If any rewrites happened:
- *        - Create a new branch
+ *        - Create a branch
  *        - Commit the changes
  *        - Push the branch to GitHub
- *   5. Save a MigrationResult row recording the outcome
+ *        - Open a PR from the branch back to the default branch
+ *   5. Save a MigrationResult row
  *   6. Clean up the temp folder
  */
 export async function migrateInstallation(installationId: number): Promise<{
@@ -35,11 +37,13 @@ export async function migrateInstallation(installationId: number): Promise<{
   failedCount: number;
   results: Array<{
     repo: string;
-    status: string; // "success" | "no_changes" | "push_failed" | "failed"
+    status: string;
     totalRewrites?: number;
     rulesApplied?: string[];
     branchName?: string;
     commitSha?: string;
+    prNumber?: number;
+    prUrl?: string;
     error?: string;
   }>;
 }> {
@@ -50,14 +54,11 @@ export async function migrateInstallation(installationId: number): Promise<{
     where: { id: installationId },
   });
 
-  if (!installation) {
-    throw new Error(`Installation with id=${installationId} not found`);
-  }
-  if (installation.status !== 'active') {
+  if (!installation) throw new Error(`Installation with id=${installationId} not found`);
+  if (installation.status !== 'active')
     throw new Error(`Installation id=${installationId} is ${installation.status}, not active`);
-  }
   if (installation.repos.length === 0) {
-    console.log(`   ⚠️  No repos to migrate for this installation`);
+    console.log(`   ⚠️  No repos to migrate`);
     return { installationId, totalRepos: 0, successCount: 0, failedCount: 0, results: [] };
   }
 
@@ -75,6 +76,8 @@ export async function migrateInstallation(installationId: number): Promise<{
     rulesApplied?: string[];
     branchName?: string;
     commitSha?: string;
+    prNumber?: number;
+    prUrl?: string;
     error?: string;
   }> = [];
   let successCount = 0;
@@ -85,23 +88,16 @@ export async function migrateInstallation(installationId: number): Promise<{
     let clone: Awaited<ReturnType<typeof cloneRepo>> | null = null;
 
     try {
-      // Step 1: clone
       clone = await cloneRepo(repoUrl, token);
 
-      // Step 2: scan to narrow down which files to run rules against
       const scanResult = await scanRepoForStripe(clone.path);
       const stripeFiles = Array.from(new Set(scanResult.calls.map((c) => c.file)));
       console.log(`   📝 ${repoName}: ${stripeFiles.length} file(s) use Stripe`);
 
-      // Step 3: apply all rules to each Stripe file; collect per-rewrite records
       const allRewrites: RuleApplication[] = [];
       for (const relFile of stripeFiles) {
         const absFile = path.join(clone.path, relFile);
-        const r = await applyRulesToFile({
-          filePath: absFile,
-          rules: allRules,
-          dryRun: false,
-        });
+        const r = await applyRulesToFile({ filePath: absFile, rules: allRules, dryRun: false });
         for (const app of r.applications) {
           allRewrites.push({
             ruleId: app.ruleId,
@@ -115,19 +111,21 @@ export async function migrateInstallation(installationId: number): Promise<{
 
       const rulesApplied = Array.from(new Set(allRewrites.map((r) => r.ruleId)));
 
-      // Step 4: git branch + commit + push (only if rewrites happened)
       let branchName: string | null = null;
       let commitSha: string | null = null;
+      let prNumber: number | null = null;
+      let prUrl: string | null = null;
       let status: string = 'success';
       let errorMessage: string | null = null;
 
       if (allRewrites.length === 0) {
         status = 'no_changes';
-        console.log(`   ⚪ ${repoName}: 0 rewrites, skipping branch/commit/push`);
+        console.log(`   ⚪ ${repoName}: 0 rewrites, skipping branch/commit/push/PR`);
       } else {
         branchName = generateBranchName();
         const commitMessage = buildCommitMessage(rulesApplied, allRewrites.length);
 
+        // Phase A: git operations (branch, commit, push)
         try {
           await createMigrationBranch(clone.path, branchName);
           console.log(`   🌿 ${repoName}: created branch ${branchName}`);
@@ -139,14 +137,35 @@ export async function migrateInstallation(installationId: number): Promise<{
           await pushBranch(clone.path, branchName);
           console.log(`   🚀 ${repoName}: pushed branch to GitHub`);
         } catch (gitErr: any) {
-          // Partial failure: commit may have succeeded but push failed, etc.
           status = 'push_failed';
           errorMessage = gitErr?.message || String(gitErr);
           console.error(`   ⚠️  ${repoName}: git operation failed — ${errorMessage}`);
         }
+
+        // Phase B: PR creation (only if push succeeded)
+        if (status === 'success') {
+          try {
+            const prTitle = buildPRTitle(rulesApplied, allRewrites.length);
+            const prBody = buildPRBody(allRewrites, rulesApplied);
+            const pr = await openMigrationPR({
+              owner: installation.accountName,
+              repo: repoName,
+              branchName,
+              title: prTitle,
+              body: prBody,
+              token,
+            });
+            prNumber = pr.number;
+            prUrl = pr.url;
+            console.log(`   📬 ${repoName}: opened PR #${prNumber} at ${prUrl}`);
+          } catch (prErr: any) {
+            status = 'pr_failed';
+            errorMessage = prErr?.message || String(prErr);
+            console.error(`   ⚠️  ${repoName}: PR creation failed — ${errorMessage}`);
+          }
+        }
       }
 
-      // Step 5: save MigrationResult row
       await prisma.migrationResult.create({
         data: {
           installationId: installation.id,
@@ -156,12 +175,14 @@ export async function migrateInstallation(installationId: number): Promise<{
           rewrites: allRewrites as any,
           branchName,
           commitSha,
+          prNumber,
+          prUrl,
           status,
           errorMessage,
         },
       });
 
-      console.log(`   ✅ ${repoName}: status=${status}, ${allRewrites.length} rewrite(s), ${rulesApplied.length} rule(s)`);
+      console.log(`   ✅ ${repoName}: status=${status}, ${allRewrites.length} rewrite(s)`);
       results.push({
         repo: repoName,
         status,
@@ -169,10 +190,11 @@ export async function migrateInstallation(installationId: number): Promise<{
         rulesApplied,
         branchName: branchName ?? undefined,
         commitSha: commitSha ?? undefined,
+        prNumber: prNumber ?? undefined,
+        prUrl: prUrl ?? undefined,
       });
       successCount++;
     } catch (err: any) {
-      // Hard failure: clone failed, scan threw, DB insert failed, etc.
       const msg = err?.message || String(err);
       console.error(`   ❌ ${repoName}: ${msg}`);
 

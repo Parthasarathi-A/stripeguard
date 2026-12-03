@@ -56,7 +56,9 @@ model MigrationResult {
   rewrites        Json         // array of { ruleId, file, line, before, after }
   branchName      String?      // the branch pushed to GitHub (null if no changes or push failed)
   commitSha       String?      // the SHA of the migration commit (null if no commit was made)
-  status          String       @default("success") // "success", "no_changes", "push_failed", "failed"
+  prNumber        Int?         // the opened PR's number on GitHub (null if no PR was opened)
+  prUrl           String?      // the opened PR's HTML URL (null if no PR was opened)
+  status          String       @default("success") // "success", "no_changes", "push_failed", "pr_failed", "failed"
   errorMessage    String?
   migratedAt      DateTime     @default(now())
 
