@@ -1,4 +1,4 @@
-const API_BASE_URL = "http://localhost:3000"
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000"
 
 /** Prefer the backend's `{ error }` body; fall back to the HTTP status line. */
 async function errorMessage(response: Response, label: string): Promise<string> {
