@@ -333,6 +333,14 @@ const start = async () => {
       origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
       credentials: true,
     });
+    await fastify.register(cors, {
+      origin: [
+      'http://localhost:5173',         // Vite dev server
+      'http://127.0.0.1:5173',         // alternate localhost form
+    'https://stripeguard.vercel.app', // production frontend on Vercel
+  ],
+      credentials: true,
+    });
 
     const port = Number(process.env.PORT) || 3000;
     await fastify.listen({ port, host: '0.0.0.0' });
