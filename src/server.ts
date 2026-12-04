@@ -329,10 +329,7 @@ fastify.post('/webhook', async (request, reply) => {
 const start = async () => {
   try {
     // Register CORS so our Vite frontend can call this API
-    await fastify.register(cors, {
-      origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
-      credentials: true,
-    });
+    
     await fastify.register(cors, {
       origin: [
       'http://localhost:5173',         // Vite dev server
