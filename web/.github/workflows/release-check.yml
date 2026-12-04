@@ -1,0 +1,29 @@
+name: Release check
+
+on:
+  schedule:
+    # Every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
+    # In IST (UTC+5:30): 05:30, 11:30, 17:30, 23:30
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /releases/check on Render
+        run: |
+          echo "Hitting StripeGuard /releases/check endpoint..."
+          HTTP_CODE=$(curl -s -o response.json -w "%{http_code}" \
+            -X POST https://stripeguard.onrender.com/releases/check \
+            -H "Content-Type: application/json" \
+            --max-time 120)
+          echo "HTTP $HTTP_CODE"
+          echo "Response:"
+          cat response.json
+          echo ""
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "Release check failed with status $HTTP_CODE"
+            exit 1
+          fi
+          echo "Release check succeeded."
