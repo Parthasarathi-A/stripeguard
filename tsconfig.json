@@ -16,5 +16,11 @@
     "declaration": false
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/codemods/fixtures/**",
+    "src/codemods/test-apply.ts",
+    "src/scanner/test-scan.ts"
+  ]
 }
