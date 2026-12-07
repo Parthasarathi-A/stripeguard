@@ -50,11 +50,15 @@ export async function applyRulesToFile(options: ApplyRulesOptions): Promise<Appl
   const originalText = sourceFile.getFullText();
   const applications: RuleApplication[] = [];
 
-  // Walk every CallExpression in the file
+  // Walk every CallExpression (and NewExpression, for rules with kind: 'new') in the file
   sourceFile.forEachDescendant((node) => {
-    if (!node.isKind(SyntaxKind.CallExpression)) return;
+    if (!node.isKind(SyntaxKind.CallExpression) && !node.isKind(SyntaxKind.NewExpression)) return;
+    const nodeKind = node.isKind(SyntaxKind.NewExpression) ? 'new' : 'call';
 
     for (const rule of rules) {
+      // Only offer the node to rules that target this node kind (default: 'call')
+      if ((rule.kind ?? 'call') !== nodeKind) continue;
+
       // Re-check matches() each iteration — an earlier rule may have transformed
       // the node in a way that invalidates later rules (defensive, not strictly needed today)
       if (!rule.matches(node)) continue;

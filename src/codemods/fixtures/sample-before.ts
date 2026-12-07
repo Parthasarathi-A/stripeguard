@@ -107,6 +107,59 @@ async function listSubscriptionsByPlan(planId: string) {
   });
 }
 
+// CASE 14a: Should be rewritten — apiVersion bump in new Stripe(...), env var key
+const stripeFromEnv = new Stripe(process.env.STRIPE_KEY!, { apiVersion: '2024-06-20' });
+
+// CASE 14b: Should be rewritten — same pattern, string literal key
+const stripeFromLiteral = new Stripe('sk_test_123', { apiVersion: '2024-10-28.acacia' });
+
+// CASE 14c: Should NOT be rewritten — apiVersion in an object literal outside new Stripe(...)
+const sdkConfig = { apiVersion: '2024-06-20', maxNetworkRetries: 2 };
+
+// CASE 14d: Should NOT be rewritten — apiVersion passed to a DIFFERENT constructor
+const otherClient = new OtherSdkClient('key_123', { apiVersion: '2024-06-20' });
+
+// CASE 15a: Should be rewritten — plans.retrieve() → prices.retrieve(), literal id
+async function getPlan() {
+  return stripe.plans.retrieve('plan_abc');
+}
+
+// CASE 15b: Should be rewritten — same pattern, variable id
+async function getPlanById(planId: string) {
+  const plan = await stripe.plans.retrieve(planId);
+  return plan;
+}
+
+// CASE 15c: Should be rewritten — plans.list() → prices.list(), no args
+async function listPlans() {
+  return stripe.plans.list();
+}
+
+// CASE 15d: Should be rewritten — same pattern, with params
+async function listActivePlans() {
+  return stripe.plans.list({ active: true, limit: 10 });
+}
+
+// CASE 15e: Should NOT be rewritten — plans.create (Prices take a different param shape)
+async function createPlan() {
+  return stripe.plans.create({ amount: 999, currency: 'usd', interval: 'month', product: 'prod_abc' });
+}
+
+// CASE 15f: Should NOT be rewritten — plans.update (different param shape)
+async function updatePlan(planId: string) {
+  return stripe.plans.update(planId, { nickname: 'Pro monthly' });
+}
+
+// CASE 15g: Should NOT be rewritten — plans.del (no safe Prices equivalent)
+async function deletePlan(planId: string) {
+  return stripe.plans.del(planId);
+}
+
+// CASE 15h: Should NOT be rewritten — .plans on an object that is NOT stripe
+async function listOtherPlans() {
+  return someOtherObject.plans.list();
+}
+
 // CASE 16a: Should be rewritten — del() → cancel() on subscriptions, inline literal id
 async function cancelHardcodedSubscription() {
   await stripe.subscriptions.del('sub_abc123');

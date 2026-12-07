@@ -1,4 +1,4 @@
-import type { CallExpression } from 'ts-morph';
+import type { CallExpression, NewExpression } from 'ts-morph';
 
 /**
  * A codemod rule describes ONE specific breaking change in the Stripe SDK
@@ -21,14 +21,21 @@ export interface CodemodRule {
    *  Used in PR descriptions so users know why the rewrite is needed. */
   fromVersion: string;
 
+  /** Which AST node the engine hands to `matches`/`apply`:
+   *   - 'call' (default) → CallExpression, e.g. `stripe.customers.del(id)`
+   *   - 'new'            → NewExpression,  e.g. `new Stripe(key, { ... })`
+   *  Omit for call rules — existing rules rely on the default. */
+  kind?: 'call' | 'new';
+
   /** Predicate: does this call match the pattern this rule rewrites?
+   *  Receives a CallExpression, or a NewExpression when `kind === 'new'`.
    *  MUST be pure — do not mutate the call here. */
-  matches(call: CallExpression): boolean;
+  matches(call: CallExpression | NewExpression): boolean;
 
   /** Mutate the given call in-place to apply the rewrite.
    *  Only called when `matches(call)` returns true.
    *  ts-morph mutations update the underlying source file immediately. */
-  apply(call: CallExpression): void;
+  apply(call: CallExpression | NewExpression): void;
 }
 
 /**
