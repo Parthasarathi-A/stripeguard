@@ -106,3 +106,18 @@ async function listSubscriptionsByPlan(planId: string) {
     plan: planId,
   });
 }
+
+// CASE 16a: Should be rewritten — del() → cancel() on subscriptions, inline literal id
+async function cancelHardcodedSubscription() {
+  await stripe.subscriptions.cancel('sub_abc123');
+}
+
+// CASE 16b: Should be rewritten — same pattern, variable id
+async function cancelSubscription(subscriptionId: string) {
+  return stripe.subscriptions.cancel(subscriptionId);
+}
+
+// CASE 16c: Should NOT be rewritten — subscriptions but DIFFERENT method (update, not del)
+async function updateSubscription(subscriptionId: string) {
+  return stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+}

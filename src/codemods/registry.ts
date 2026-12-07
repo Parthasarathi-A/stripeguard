@@ -2,6 +2,7 @@ import type { CodemodRule } from './types.js';
 import { renameSourceToPaymentMethod } from './rules/paymentIntents-source-to-payment-method.js';
 import { renameCustomersDelToDelete } from './rules/customers-del-to-delete.js';
 import { restructureSubscriptionPlanToItems } from './rules/subscriptions-plan-to-items.js';
+import { renameSubscriptionsDelToCancel } from './rules/subscriptions-del-to-cancel.js';
 
 /**
  * All codemod rules StripeGuard knows about.
@@ -15,6 +16,7 @@ export const allRules: CodemodRule[] = [
   renameSourceToPaymentMethod,
   renameCustomersDelToDelete,
   restructureSubscriptionPlanToItems,
+  renameSubscriptionsDelToCancel,
 ];
 
 /** Look up a single rule by its id. Returns undefined if not found. */
