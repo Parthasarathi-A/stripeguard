@@ -107,6 +107,9 @@ async function listSubscriptionsByPlan(planId: string) {
   });
 }
 
+// CASE 14 invariant: update-api-version NEVER downgrades. Only the YYYY-MM-DD
+// date prefix is compared (the codename — basil, clover — is cosmetic), and the
+// rewrite happens only when the target date is strictly later than the current one.
 // CASE 14a: Should be rewritten — apiVersion bump in new Stripe(...), env var key
 const stripeFromEnv = new Stripe(process.env.STRIPE_KEY!, { apiVersion: '2024-06-20' });
 
@@ -118,6 +121,12 @@ const sdkConfig = { apiVersion: '2024-06-20', maxNetworkRetries: 2 };
 
 // CASE 14d: Should NOT be rewritten — apiVersion passed to a DIFFERENT constructor
 const otherClient = new OtherSdkClient('key_123', { apiVersion: '2024-06-20' });
+
+// CASE 14e: Should NOT be rewritten — current apiVersion is NEWER than the target (no downgrade)
+const stripeNewer = new Stripe('sk_test_123', { apiVersion: '2025-12-15.clover' });
+
+// CASE 14f: Should NOT be rewritten — current apiVersion EQUALS the target
+const stripeOnTarget = new Stripe('sk_test_123', { apiVersion: '2025-08-27.basil' });
 
 // CASE 15a: Should be rewritten — plans.retrieve() → prices.retrieve(), literal id
 async function getPlan() {
