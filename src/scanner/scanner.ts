@@ -68,12 +68,32 @@ export async function scanRepoForStripe(repoPath: string): Promise<ScanResult> {
   };
 }
 
+// Test files and fixtures are excluded from scanning so StripeGuard never
+// rewrites test code (including its own codemod fixtures on self-migration).
+//
+// Excluded patterns:
+//   **/fixtures/**      → 'fixtures' in IGNORE (directory)
+//   **/__tests__/**     → '__tests__' in IGNORE (directory)
+//   **/node_modules/**  → 'node_modules' in IGNORE (directory)
+//   **/sample-*.ts      → TEST_FILE_PATTERNS
+//   **/*.fixture.ts     → TEST_FILE_PATTERNS
+//   **/*.test.ts        → TEST_FILE_PATTERNS
+const TEST_FILE_PATTERNS: RegExp[] = [/^sample-.*\.ts$/, /\.fixture\.ts$/, /\.test\.ts$/];
+
+function isTestFile(fileName: string): boolean {
+  return TEST_FILE_PATTERNS.some((re) => re.test(fileName));
+}
+
 /**
  * Recursively finds all .ts/.tsx/.js/.jsx files in the repo and adds them
  * to the ts-morph Project. Skips common noise folders.
  */
 function addAllSourceFiles(project: Project, repoPath: string): SourceFile[] {
-  const IGNORE = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'out', 'coverage']);
+  const IGNORE = new Set([
+    'node_modules', '.git', 'dist', 'build', '.next', 'out', 'coverage',
+    // Test code — never scanned, so never rewritten (see isTestFile below)
+    'fixtures', '__tests__',
+  ]);
   const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
   const files: SourceFile[] = [];
 
@@ -93,7 +113,7 @@ function addAllSourceFiles(project: Project, repoPath: string): SourceFile[] {
         }
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name);
-        if (EXTENSIONS.has(ext)) {
+        if (EXTENSIONS.has(ext) && !isTestFile(entry.name)) {
           try {
             const sf = project.addSourceFileAtPath(full);
             files.push(sf);
